@@ -2,40 +2,47 @@ import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Logo from '../components/Logo'
 
-// OpenAI API Key - use environment variable for security
-// In development: create a .env file with VITE_OPENAI_API_KEY=your_key_here
-// In Vercel: add it as an environment variable in project settings
+// OpenAI API Key must come from environment variables only.
 const AI_API_KEY = import.meta.env.VITE_OPENAI_API_KEY
-
-if (!AI_API_KEY) {
-  console.error('VITE_OPENAI_API_KEY is not set. Please add it to your .env file or Vercel environment variables.')
-}
 
 function ResultsScreen() {
   const navigate = useNavigate()
-  const [uploadedImage, setUploadedImage] = useState(null)
+  const [portfolioLink, setPortfolioLink] = useState('')
   const [selectedRole, setSelectedRole] = useState('Designer')
   const [critique, setCritique] = useState(null)
+  const [previousScore, setPreviousScore] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
 
   useEffect(() => {
-    const image = sessionStorage.getItem('uploadedImage')
+    const link = sessionStorage.getItem('portfolioLink')
     const role = sessionStorage.getItem('selectedRole')
     
-    if (!image) {
+    if (!link) {
       navigate('/')
       return
     }
     
-    setUploadedImage(image)
+    setPortfolioLink(link)
     setSelectedRole(role || 'Designer')
     
-    // Generate critique using Vercel AI API
-    generateCritique(image, role || 'Designer')
+    generateCritique(link, role || 'Designer')
   }, [navigate])
 
-  const generateCritique = async (imageData, role) => {
+  const normalizeCritique = (data) => {
+    const safeRules = Array.isArray(data?.rules) ? data.rules : []
+    const safePlan = Array.isArray(data?.improvementPlan) ? data.improvementPlan : []
+
+    return {
+      overallScore: Number.isFinite(data?.overallScore) ? data.overallScore : 0,
+      summary: data?.summary || 'No summary available.',
+      rules: safeRules,
+      pathTo100: data?.pathTo100 || 'Iterate on the highest-impact issues first, then re-check your usability and accessibility quality.',
+      improvementPlan: safePlan
+    }
+  }
+
+  const generateCritique = async (link, role) => {
     try {
       setLoading(true)
       setError(null)
@@ -47,7 +54,11 @@ function ResultsScreen() {
         ? 'From an engineering perspective, focus on component hierarchy, interaction states, and implementation patterns.'
         : 'From a design perspective, focus on visual hierarchy, usability principles, and user experience.'
 
-      const prompt = `You are a UX evaluation expert. Analyze this user interface screenshot and provide a structured critique.
+      const prompt = `You are a UX and portfolio evaluation expert. Analyze this portfolio website URL and provide a structured critique.
+
+    Portfolio URL: ${link}
+
+    If you cannot directly access the URL, infer likely UX strengths and gaps from portfolio best practices and clearly phrase your critique as practical recommendations.
 
 ${roleContext}
 
@@ -55,6 +66,15 @@ Provide your analysis in the following JSON format:
 {
   "overallScore": <number between 0-100>,
   "summary": "<2-3 sentence summary of the overall UX quality>",
+  "pathTo100": "<a short paragraph describing what must change to realistically reach 95-100>",
+  "improvementPlan": [
+    {
+      "priority": <1-5 where 1 is highest>,
+      "action": "<specific change to make>",
+      "why": "<why this change improves UX outcomes>",
+      "estimatedScoreGain": <number between 1-20>
+    }
+  ],
   "rules": [
     {
       "category": "Clarity of Action",
@@ -83,7 +103,9 @@ Provide your analysis in the following JSON format:
   ]
 }
 
-Be specific, constructive, and explain why issues may cause confusion. Focus on what impact problems could have on users.`
+Be specific, constructive, and explain why issues may cause confusion. Focus on what impact problems could have on users, recruiters, or hiring managers.
+
+For the improvementPlan, return 4-6 concrete actions sorted by highest impact first.`
 
       // Try using Vercel AI SDK approach
       // First, try with OpenAI endpoint (in case the key works directly)
@@ -105,12 +127,6 @@ Be specific, constructive, and explain why issues may cause confusion. Focus on 
                   {
                     type: 'text',
                     text: prompt
-                  },
-                  {
-                    type: 'image_url',
-                    image_url: {
-                      url: imageData
-                    }
                   }
                 ]
               }
@@ -154,10 +170,14 @@ Be specific, constructive, and explain why issues may cause confusion. Focus on 
 
       // Parse the JSON response
       const critiqueData = JSON.parse(content)
+      const normalizedCritique = normalizeCritique(critiqueData)
       
       // Validate and set the critique
-      if (critiqueData.overallScore && critiqueData.summary && critiqueData.rules) {
-        setCritique(critiqueData)
+      if (normalizedCritique.summary && normalizedCritique.rules.length > 0) {
+        setCritique((prev) => {
+          if (prev) setPreviousScore(prev.overallScore)
+          return normalizedCritique
+        })
       } else {
         throw new Error('Invalid response format from AI')
       }
@@ -168,6 +188,33 @@ Be specific, constructive, and explain why issues may cause confusion. Focus on 
       setCritique({
         overallScore: 72,
         summary: "Unable to generate AI critique. Please try again or check your connection.",
+        pathTo100: "Start with improvements to clarity and readability, then reduce cognitive load and validate accessibility.",
+        improvementPlan: [
+          {
+            priority: 1,
+            action: 'Make your primary CTA obvious above the fold with stronger contrast and one clear action label.',
+            why: 'Users decide quickly whether to continue. A clear CTA reduces hesitation and improves conversion.',
+            estimatedScoreGain: 8
+          },
+          {
+            priority: 2,
+            action: 'Tighten typography scale and raise text contrast for all body copy and captions.',
+            why: 'Better readability increases trust and helps recruiters scan your work faster.',
+            estimatedScoreGain: 6
+          },
+          {
+            priority: 3,
+            action: 'Group related content and remove non-essential elements from the first screen.',
+            why: 'Lower cognitive load makes navigation easier and highlights your strongest projects.',
+            estimatedScoreGain: 5
+          },
+          {
+            priority: 4,
+            action: 'Add accessibility basics: focus states, semantic headings, alt text, and keyboard testing.',
+            why: 'Accessible portfolios are more inclusive and perform better across devices and contexts.',
+            estimatedScoreGain: 6
+          }
+        ],
         rules: [
           {
             category: "Clarity of Action",
@@ -216,7 +263,7 @@ Be specific, constructive, and explain why issues may cause confusion. Focus on 
     return (
       <div className="min-h-screen bg-gradient-to-br from-purple-900 via-blue-900 to-indigo-900 flex items-center justify-center">
         <div className="text-center">
-          <div className="text-white text-lg mb-4 font-sans">Analyzing your screen...</div>
+          <div className="text-white text-lg mb-4 font-sans">Analyzing your portfolio...</div>
           <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-white mx-auto"></div>
         </div>
       </div>
@@ -271,10 +318,18 @@ Be specific, constructive, and explain why issues may cause confusion. Focus on 
 
       {/* Main Content */}
       <div className="max-w-4xl mx-auto px-6 pb-12">
-        {/* Uploaded Image Preview */}
-        {uploadedImage && (
-          <div className="mb-8 bg-gray-800/50 rounded-xl p-4">
-            <img src={uploadedImage} alt="Uploaded screen" className="w-full rounded-lg" />
+        {/* Portfolio URL */}
+        {portfolioLink && (
+          <div className="mb-8 bg-gray-800/50 rounded-xl p-4 border border-gray-700">
+            <p className="text-white/60 text-xs uppercase tracking-wide mb-2 font-sans">Portfolio URL</p>
+            <a
+              href={portfolioLink}
+              target="_blank"
+              rel="noreferrer"
+              className="text-blue-300 break-all hover:text-blue-200 font-sans"
+            >
+              {portfolioLink}
+            </a>
           </div>
         )}
 
@@ -286,12 +341,41 @@ Be specific, constructive, and explain why issues may cause confusion. Focus on 
             </span>
           </div>
           <p className="text-white/70 text-sm mt-4 font-sans">Overall UX Score</p>
+          {previousScore !== null && (() => {
+            const delta = critique.overallScore - previousScore
+            if (delta === 0) return <p className="text-white/50 text-xs mt-1 font-sans">No change from last run</p>
+            return (
+              <p className={`text-sm mt-1 font-semibold font-sans ${delta > 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+                {delta > 0 ? `+${delta}` : delta} pts from last run
+              </p>
+            )
+          })()}
         </div>
 
         {/* Summary */}
         <div className="mb-8 bg-gray-800/50 rounded-xl p-6">
           <h2 className="text-white text-xl font-semibold mb-3 font-sans">Summary</h2>
           <p className="text-white/80 leading-relaxed font-sans">{critique.summary}</p>
+        </div>
+
+        {/* Improvement Plan */}
+        <div className="mb-8 bg-gray-800/50 rounded-xl p-6 border border-blue-400/20">
+          <h2 className="text-white text-xl font-semibold mb-2 font-sans">How to Improve Toward 100</h2>
+          <p className="text-white/70 leading-relaxed font-sans mb-5">{critique.pathTo100}</p>
+
+          <div className="space-y-3">
+            {critique.improvementPlan?.map((item, index) => (
+              <div key={index} className="rounded-lg bg-gray-900/50 border border-gray-700 p-4">
+                <div className="flex items-center justify-between gap-3 mb-2">
+                  <p className="text-white font-medium font-sans">{item.action}</p>
+                  <div className="shrink-0 text-xs px-2 py-1 rounded bg-blue-500/20 text-blue-300 border border-blue-400/30 font-sans">
+                    +{item.estimatedScoreGain || 0} pts
+                  </div>
+                </div>
+                <p className="text-white/65 text-sm font-sans">Why: {item.why}</p>
+              </div>
+            ))}
+          </div>
         </div>
 
         {/* Rule-by-Rule Analysis */}
@@ -327,10 +411,16 @@ Be specific, constructive, and explain why issues may cause confusion. Focus on 
         {/* Action Buttons */}
         <div className="mt-8 flex gap-4">
           <button
+            onClick={() => generateCritique(portfolioLink, selectedRole)}
+            className="flex-1 py-3 rounded-lg bg-blue-700 hover:bg-blue-600 text-white font-medium transition-all font-sans"
+          >
+            Re-run After Fixes
+          </button>
+          <button
             onClick={() => navigate('/')}
             className="flex-1 py-3 rounded-lg bg-gray-800 hover:bg-gray-700 text-white font-medium transition-all font-sans"
           >
-            Analyze Another Screen
+            Analyze Another Portfolio
           </button>
         </div>
       </div>

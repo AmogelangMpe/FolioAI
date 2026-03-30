@@ -4,51 +4,99 @@ import Logo from '../components/Logo'
 
 function SubmissionScreen() {
   const [selectedRole, setSelectedRole] = useState('Designer')
-  const [selectedFile, setSelectedFile] = useState(null)
-  const [dragActive, setDragActive] = useState(false)
+  const [portfolioLink, setPortfolioLink] = useState('')
   const navigate = useNavigate()
 
   const roles = ['Designer', 'PM', 'Engineer']
 
-  const handleDrag = (e) => {
-    e.preventDefault()
-    e.stopPropagation()
-    if (e.type === 'dragenter' || e.type === 'dragover') {
-      setDragActive(true)
-    } else if (e.type === 'dragleave') {
-      setDragActive(false)
+  const normalizeUrl = (url) => {
+    const trimmed = url.trim()
+    if (!trimmed) return ''
+    if (/^https?:\/\//i.test(trimmed)) return trimmed
+    return `https://${trimmed}`
+  }
+
+  const isPrivateIpv4 = (hostname) => {
+    const match = hostname.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/)
+    if (!match) return false
+
+    const octets = match.slice(1).map(Number)
+    if (octets.some((part) => part > 255)) return false
+
+    const [a, b] = octets
+    if (a === 10) return true
+    if (a === 127) return true
+    if (a === 169 && b === 254) return true
+    if (a === 172 && b >= 16 && b <= 31) return true
+    if (a === 192 && b === 168) return true
+    return false
+  }
+
+  const isLocalIpv6 = (hostname) => {
+    const value = hostname.toLowerCase()
+    return value === '::1' || value.startsWith('fc') || value.startsWith('fd') || value.startsWith('fe80')
+  }
+
+  const isBlockedHostname = (hostname) => {
+    const value = hostname.toLowerCase()
+    return (
+      value === 'localhost' ||
+      value === '0.0.0.0' ||
+      value.endsWith('.local') ||
+      value.endsWith('.internal') ||
+      value.endsWith('.lan') ||
+      value.endsWith('.home')
+    )
+  }
+
+  const isValidUrl = (url) => {
+    try {
+      const parsed = new URL(url)
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false
+
+      const hostname = parsed.hostname
+      if (!hostname) return false
+      if (isBlockedHostname(hostname)) return false
+      if (isPrivateIpv4(hostname)) return false
+      if (isLocalIpv6(hostname)) return false
+      if (!hostname.includes('.')) return false
+
+      return true
+    } catch {
+      return false
     }
   }
 
-  const handleDrop = (e) => {
-    e.preventDefault()
-    e.stopPropagation()
-    setDragActive(false)
-    
-    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-      const file = e.dataTransfer.files[0]
-      if (file.type === 'image/png' || file.type === 'image/jpeg' || file.type === 'image/jpg') {
-        setSelectedFile(file)
+  const getValidationMessage = (url) => {
+    if (!url.trim()) return ''
+
+    const normalized = normalizeUrl(url)
+    try {
+      const parsed = new URL(normalized)
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        return 'Please use an http or https URL.'
       }
+
+      const hostname = parsed.hostname
+      if (!hostname || isBlockedHostname(hostname) || isPrivateIpv4(hostname) || isLocalIpv6(hostname) || !hostname.includes('.')) {
+        return 'Please use a public portfolio URL (localhost and internal links are not allowed).'
+      }
+
+      return ''
+    } catch {
+      return 'Please enter a valid URL.'
     }
   }
 
-  const handleFileInput = (e) => {
-    if (e.target.files && e.target.files[0]) {
-      setSelectedFile(e.target.files[0])
-    }
-  }
+  const normalizedPortfolioLink = normalizeUrl(portfolioLink)
+  const hasValidPortfolioLink = isValidUrl(normalizedPortfolioLink)
+  const validationMessage = getValidationMessage(portfolioLink)
 
   const handleReview = () => {
-    if (selectedFile) {
-      // Store file and role in sessionStorage for results page
-      const reader = new FileReader()
-      reader.onloadend = () => {
-        sessionStorage.setItem('uploadedImage', reader.result)
-        sessionStorage.setItem('selectedRole', selectedRole)
-        navigate('/results')
-      }
-      reader.readAsDataURL(selectedFile)
+    if (hasValidPortfolioLink) {
+      sessionStorage.setItem('portfolioLink', normalizedPortfolioLink)
+      sessionStorage.setItem('selectedRole', selectedRole)
+      navigate('/results')
     }
   }
 
@@ -69,7 +117,7 @@ function SubmissionScreen() {
         <div className="pt-12 pb-8 flex flex-col items-center">
           <Logo />
           <h1 className="text-4xl font-serif text-white mt-4">FolioAI</h1>
-          <p className="text-white/80 text-sm mt-2 font-sans">Upload a screen and get structured UX feedback</p>
+          <p className="text-white/80 text-sm mt-2 font-sans">Submit your portfolio URL and get structured UX feedback</p>
         </div>
       </div>
 
@@ -95,58 +143,43 @@ function SubmissionScreen() {
           </div>
         </div>
 
-        {/* File Upload Area */}
-        <div
-          className={`bg-gray-800 rounded-xl p-12 border-2 border-dashed transition-all ${
-            dragActive ? 'border-blue-400 bg-gray-750' : 'border-gray-700'
-          }`}
-          onDragEnter={handleDrag}
-          onDragLeave={handleDrag}
-          onDragOver={handleDrag}
-          onDrop={handleDrop}
-          onClick={() => document.getElementById('file-input').click()}
-        >
+        {/* Portfolio Link Input */}
+        <div className="bg-gray-800 rounded-xl p-8 border border-gray-700">
+          <label htmlFor="portfolio-link" className="block text-white font-medium text-sm mb-3 font-sans">
+            Portfolio URL
+          </label>
           <input
-            id="file-input"
-            type="file"
-            accept="image/png,image/jpeg,image/jpg"
-            onChange={handleFileInput}
-            className="hidden"
+            id="portfolio-link"
+            type="url"
+            value={portfolioLink}
+            onChange={(e) => setPortfolioLink(e.target.value)}
+            placeholder="https://yourportfolio.com"
+            className="w-full rounded-lg bg-gray-900/70 border border-gray-600 text-white placeholder:text-gray-500 px-4 py-3 font-sans focus:outline-none focus:ring-2 focus:ring-blue-400 focus:border-transparent"
           />
-          <div className="flex flex-col items-center text-center">
-            {/* Upload Icon - upward arrow from horizontal line */}
-            <svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg" className="mb-4">
-              <path d="M24 32V16" stroke="white" strokeWidth="2.5" strokeLinecap="round"/>
-              <path d="M18 22L24 16L30 22" stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/>
-              <path d="M8 28H40" stroke="white" strokeWidth="2.5" strokeLinecap="round"/>
-            </svg>
-            
-            <p className="text-white font-bold text-lg mb-1 font-sans">Drop your PNG or JPG</p>
-            <p className="text-white text-lg mb-1 font-sans">here</p>
-            <p className="text-gray-400 text-sm mt-2 font-sans">or click to browse</p>
-            
-            {selectedFile && (
-              <p className="text-blue-400 text-sm mt-4 font-sans">{selectedFile.name}</p>
-            )}
-          </div>
+          {validationMessage && (
+            <p className="text-red-300 text-xs mt-2 font-sans">{validationMessage}</p>
+          )}
+          {!validationMessage && hasValidPortfolioLink && (
+            <p className="text-emerald-300 text-xs mt-2 font-sans">Public URL looks good.</p>
+          )}
         </div>
 
         {/* Feedback Description */}
         <p className="text-white/70 text-sm text-center mt-6 font-sans">
-          You'll receive a short UX critique covering clarity, readability, and cognitive load.
+          You'll receive a short UX critique covering clarity, readability, cognitive load, and accessibility.
         </p>
 
         {/* Review Button */}
         <button
           onClick={handleReview}
-          disabled={!selectedFile}
+          disabled={!hasValidPortfolioLink}
           className={`w-full mt-6 py-3 rounded-lg font-sans text-white font-medium transition-all ${
-            selectedFile
+            hasValidPortfolioLink
               ? 'bg-gray-800 hover:bg-gray-700 cursor-pointer'
               : 'bg-gray-800/50 cursor-not-allowed opacity-50'
           }`}
         >
-          Review screen
+          Review portfolio
         </button>
       </div>
 

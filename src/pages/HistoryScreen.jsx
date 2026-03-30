@@ -34,12 +34,12 @@ function HistoryScreen() {
       <div className="max-w-4xl mx-auto px-6 pb-12">
         {historyItems.length === 0 ? (
           <div className="text-center py-16">
-            <p className="text-white/70 font-sans">No history yet. Analyze your first screen to get started.</p>
+            <p className="text-white/70 font-sans">No history yet. Analyze your first portfolio to get started.</p>
             <button
               onClick={() => navigate('/')}
               className="mt-6 px-6 py-3 rounded-lg bg-gray-800 hover:bg-gray-700 text-white font-medium transition-all font-sans"
             >
-              Analyze a Screen
+              Analyze a Portfolio
             </button>
           </div>
         ) : (
